@@ -278,8 +278,9 @@ fn expect_old_data(live: &mut Live, stage: Stage) -> Outcome {
 
     // 0.1.0 stored the collection only as this array.
     live.use_graph_of("collection");
-    let array = live.cypher::<String>("MATCH (a:Resource {uri: 'urn:a'}) RETURN a._unnamed")?;
-    check_eq("array", &vec![vec!["[1, 2, 3]".to_owned()]], &array)
+    let array =
+        live.cypher::<Option<String>>("MATCH (a:Resource {uri: 'urn:a'}) RETURN a._unnamed")?;
+    check_eq("array", &vec![vec![Some("[1, 2, 3]".to_owned())]], &array)
 }
 
 fn expect_prefixes(live: &mut Live) -> Outcome {
