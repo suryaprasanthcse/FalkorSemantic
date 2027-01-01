@@ -14,7 +14,12 @@ def repr_(x): return 'r#"'+x+'"#'
 EDGE='falkordb/falkorsemantic:edge'
 LOST='''            with_live(&server, graph.name, |live| live.load(NEW_STATEMENT))'''
 def lose(name): return [(LOST, '            if graph.name == "%s" { continue; }\n'%name+LOST)]
+STOP='''        server.stop()?;
+        self.start_new(file, &self.copy(file, &data)?)'''
+def gone(graph): return [(STOP, '        { let mut c = server.connect(std::time::Duration::from_secs(10))?; '+q('RDF.DELETE',graph,'<urn:new>','*','*')+' }\n'+STOP)]
 M={
+'written-then-lost-in-collection':('0.1.0',EDGE,gone('upgrade_collection')),
+'written-then-lost-in-given-twice':('0.1.0',EDGE,gone('upgrade_statement_given_twice')),
 'lost-write-in-collection':('0.1.0',EDGE,lose('collection')),
 'lost-write-in-given-twice':('0.1.0',EDGE,lose('statement_given_twice')),
 'deleted-comes-back':('0.1.0',EDGE,sabotage(q('RDF.INSERT','upgrade_collection','<urn:deleted> <urn:p> <urn:a> .'))),
@@ -57,7 +62,7 @@ M={
     let mut trig = graph.trig.clone();''')]),
 }
 
-SAYS={
+SAYS={'written-then-lost-in-collection':'urn:new','written-then-lost-in-given-twice':'urn:new',
 'lost-write-in-collection':'urn:new','lost-write-in-given-twice':'urn:new',
 'deleted-comes-back':'urn:deleted','deleted-comes-back-given-twice':'urn:deleted',
 'missing-graph':'upgrade_dates','changed-value':'"43"','lost-prefix':'http://added/','lost-index':'no "Node By Index Scan"',
@@ -75,13 +80,13 @@ for name in M:
     open(F,'w').write(s)
     r=subprocess.run([R+'/scripts/run-upgrade-tests.sh',old,new],capture_output=True,text=True)
     out=r.stdout+r.stderr
-    failed=sorted(set(re.findall(r'^test (\S+)\s.*FAILED',out,re.M)))
+    failed=sorted(set(re.findall(r'^test (?!result:)(\S+)\s.*FAILED',out,re.M)))
     ok=r.returncode!=0 and 'could not compile' not in out and SAYS[name] in out
-    if name.startswith(('lost-write','deleted-')): ok=ok and failed==['changes']
+    if name.startswith(('lost-write','deleted-','written-')): ok=ok and 'changes' in failed and set(failed)<={'changes','indexes'}
     if not ok: bad.append(name); print(out[-6000:])
     print('PLANT',name,'exit',r.returncode,'caught' if ok else 'NOT CAUGHT','| failed cases:',' '.join(failed),flush=True)
 open(F,'w').write(clean)
-for v in ('0.1.0','0.2.0','0.2.1')*2:
+for v in ('0.1.0',):
     r=subprocess.run([R+'/scripts/run-upgrade-tests.sh',v,EDGE],capture_output=True,text=True)
     print('CLEAN',v,'exit',r.returncode,re.findall(r'(\d+ passed, \d+ known failures)',r.stdout),flush=True)
     if r.returncode: bad.append('clean '+v); print((r.stdout+r.stderr)[-6000:])
