@@ -151,6 +151,7 @@ All commands are registered in `module/src/lib.rs` and implemented in `module/sr
 | rdf_parse.rs | 126 | Check of RDF data without storing it, large data in a thread |
 | indexes.rs | 170+ | Indexes that imports need, and keys for graphs of older versions |
 | rdf_graph.rs | 300+ | Graph lifecycle management |
+| paths.rs | 50+ | Resolves paths without memory of libc; `Path::canonicalize` can abort the server, so Clippy rejects it |
 | scheduling.rs | 800+ | Threads for commands, the main thread, and limits for commands at the same time |
 | service.rs | 200+ | Endpoints of `SERVICE`, and the HTTP client |
 | utils.rs | 50+ | Helper utilities |
@@ -169,7 +170,7 @@ All commands are registered in `module/src/lib.rs` and implemented in `module/sr
 
 ### CI/CD
 - **Workflow**: `.github/workflows/docker.yml`
-- **Triggers**: push to `main` (→ `:edge`), semver tags (→ `:version`, `:latest`), PRs (smoke test only)
+- **Triggers**: push to `main` (→ `:edge`), semver tags (→ `:version`, `:latest`), PRs (smoke and upgrade tests, nothing is published)
 - **Registry**: Docker Hub via `DOCKER_USERNAME` / `DOCKER_PASSWORD` secrets
 
 ## SPARQL to Cypher Translation
@@ -242,6 +243,7 @@ File: `mapper/src/query/translator.rs`
   - `round_trip.rs` - Exact insert/query/delete round trips for the areas of past defects
   - `service.rs` - `SERVICE`: requests, failures, permissions and blocking
   - `parallel.rs` - Queries at the same time: blocking, half-finished changes, changes between steps, permissions, more queries than threads
+  - `result_limit.rs` - Results that reach FalkorDB's setting `RESULTSET_SIZE`
   - `persistence.rs` - Changes after restarts (append-only file, snapshot) and on a replica, with servers of its own
   - `remote.rs` - `LOAD` and fetched JSON-LD contexts: formats, redirects, failures, permissions and blocking
   - `endpoints.rs` - The proxy that answers for the endpoints of `SERVICE`; no request leaves the machine
@@ -255,6 +257,8 @@ File: `mapper/src/query/translator.rs`
   - `reference.rs` - Runs a query with Oxigraph's evaluator and compares the answers
   - `w3c.rs` - Reads the W3C evaluation tests as cases and checks `COMPLIANCE.md`
   - `server.rs` - The one way the suite gets a server
+  - `upgrade.rs` - Opens the data of a released version with a new image; run by `scripts/run-upgrade-tests.sh`
+    and the Docker workflow, not part of the gate
   - `benchmarks.rs` - Performance benchmarks (1M, 10M, 100M triples; not part of the gate)
 - **Rules**:
   - Expected results state what RDF and SPARQL require, never the current wrong output
@@ -306,7 +310,8 @@ tests-compliance/     → Syntax cases, W3C test files and the compliance report
    - Runs on: ubuntu-latest
    - Output: Release Redis module (.so)
    - Artifact upload: redis-module
-   - Steps: checkout → install rust → build release module
+   - Steps: checkout → install rust → build release module → `scripts/test-system-server.sh`, which
+     imports data with the Valkey package of Ubuntu
 
 4. **Live RDF Behaviour Job**
    - Runs on ubuntu-latest for every PR
@@ -392,6 +397,7 @@ FalkorSemantic/
 │           ├── rdf_namespaces.rs
 │           ├── rdf_parse.rs
 │           ├── rdf_graph.rs
+│           ├── paths.rs
 │           ├── scheduling.rs
 │           ├── service.rs
 │           └── utils.rs
@@ -408,6 +414,7 @@ FalkorSemantic/
 │       ├── service.rs      # Live suite: SERVICE
 │       ├── parallel.rs     # Live suite: queries at the same time
 │       ├── persistence.rs  # Live suite: restarts and replicas
+│       ├── result_limit.rs # Live suite: more rows than FalkorDB returns
 │       ├── remote.rs       # Live suite: LOAD and fetched contexts
 │       ├── endpoints.rs    # Endpoints for SERVICE
 │       ├── expressions.rs  # Live suite: filters, BIND, EXISTS, MINUS, VALUES
@@ -420,6 +427,7 @@ FalkorSemantic/
 │       ├── suite.rs        # Case runner and known-failure rule
 │       ├── results.rs      # SPARQL result comparison
 │       ├── server.rs       # Test server
+│       ├── upgrade.rs      # Upgrade from a released version
 │       └── benchmarks.rs   # Performance benchmarks
 │
 ├── tests-compliance/        # Syntax cases and W3C test files
