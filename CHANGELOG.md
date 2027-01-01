@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
 ### Added
 - The HTTP server can use HTTPS without a reverse proxy: set `tls` to the PEM files of a certificate and its key (#363).
 
@@ -23,7 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the module.
 
 ### Fixed
+- Results with more than 10,000 rows are complete (#385). The Docker image had FalkorDB's limit `RESULTSET_SIZE 10000`. Queries
+  and exports with `CONSTRUCT` were cut off without an error, and `RDF.UPDATE` changed only the statements of the first
+  10,000 solutions. The image has no limit now. If you set one, commands that reach it fail before they change anything,
+  or with `PARTIAL`. **If you set `FALKORDB_ARGS` yourself, remove `RESULTSET_SIZE` from it or set it to -1.** Repeat
+  large exports that you made with an older image. Check the data before you repeat a large update, because its first
+  10,000 solutions are already changed: an update that adds to a number would do so twice.
 - The HTTP server answers with 504, not 502, if the time is over while the result of a `CONSTRUCT` or `DESCRIBE` is written.
+- `RDF.BULK_INSERT` and JSON-LD contexts of `RDF_JSONLD_CONTEXT_DIR` no longer abort servers that take their memory
+  allocator from a shared library, such as the Valkey packages of Ubuntu (#375). The Docker image was not affected.
+- RDF/XML uploads over HTTP accept all labels of blank nodes, such as `b.` (#376). They failed with 502.
 
 ## [0.2.1] - 2026-12-31
 
@@ -38,7 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading from 0.1.0
 - Make a backup, then start the new version with the same data directory. It reads the RDB and AOF files of 0.1.0,
-  and the first write to each graph adds the new keys and indexes.
+  and the first write that inserts statements into a graph adds the new keys and indexes. A deletion or a new prefix
+  does not.
 - SPARQL does not find simple RDF collections, such as `(1 2 3)`, that 0.1.0 imported, because it stored them only as
   arrays. To correct this, rebuild the graph from the source data as the
   [recovery instructions](README.md#rdfbulk_insert) describe, which also cover access and writes in the meantime. A
@@ -161,8 +173,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   type that an import gives them, and nodes the label `Resource`.
 - Imports create the indexes they need, so their time no longer grows with the size of the graph (#226).
   Literals have a new property `__FalkorSemanticKey` for this, and so do IRIs over 4,096 bytes. The first
-  write to a graph of version 0.1.0 adds them, which takes about 10 seconds for a million nodes. Remove any
-  index on `Literal.value`, because Cypher queries miss empty and long literals with it.
+  write that inserts statements into a graph of version 0.1.0 adds them, which takes about 10 seconds for a
+  million nodes. Remove any index on `Literal.value`, because Cypher queries miss empty and long literals with it.
 - The Docker image has FalkorDB 6.4.2 in place of 6.2.0, and the tests use it too. Bulk imports are about twice
   as fast with it. Do not use 6.4.1, which loses memory with each command that copies a graph, such as `RDF.INFER`.
   FalkorDB 6.4.2 reads data files of 6.2.0. In a small test, 6.2.0 also read a file of 6.4.1, but make a backup
@@ -329,7 +341,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added security audit in CI pipeline
 - Implemented SECURITY.md with vulnerability reporting process
 
-[Unreleased]: https://github.com/FalkorDB/FalkorSemantic/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/FalkorDB/FalkorSemantic/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/FalkorDB/FalkorSemantic/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/FalkorDB/FalkorSemantic/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/FalkorDB/FalkorSemantic/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/FalkorDB/FalkorSemantic/tree/v0.1.0
