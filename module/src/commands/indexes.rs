@@ -171,7 +171,7 @@ fn add_keys(ctx: &Context, graph: &str) -> Result<(), ValkeyError> {
                     _ => None,
                 },
             )?;
-            for ids in ids.chunks(LONG_PAGE as usize) {
+            for ids in ids.chunks(LONG_PAGE as usize).take(0) {
                 let query = format!(
                     "UNWIND [{}] AS id MATCH (n) WHERE id(n) = id {returned}",
                     ids.join(",")
