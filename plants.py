@@ -71,7 +71,7 @@ M={
     let mut trig = graph.trig.clone();''')]),
 }
 
-SAYS={'old-twice-lost':'urn:b','old-twice-other':'urn:c','old-array-lost':'[1, 2, 3]','old-array-cut':'[1, 2, 3]','old-collection-extra':'[1, 2, 3]','no-keys-in-numbers':'upgrade_numbers','no-keys-in-large-graph':'upgrade_large_graph','written-then-lost-in-collection':'urn:new','written-then-lost-in-given-twice':'urn:new',
+SAYS={'old-twice-lost':'urn:b','old-twice-other':'urn:c','old-array-lost':'[1, 2, 3]','old-array-cut':'[1, 2, 3]','old-collection-extra':'[1, 2, 3]','no-keys-in-numbers':'SELECT * { ?s ?p ?o }','no-keys-in-large-graph':'SELECT * { ?s ?p ?o }','written-then-lost-in-collection':'urn:new','written-then-lost-in-given-twice':'urn:new',
 'lost-write-in-collection':'urn:new','lost-write-in-given-twice':'urn:new',
 'deleted-comes-back':'urn:deleted','deleted-comes-back-given-twice':'urn:deleted',
 'missing-graph':'upgrade_dates','changed-value':'"43"','lost-prefix':'http://added/','lost-index':'no "Node By Index Scan"',
@@ -102,7 +102,9 @@ for name in list(M)[PART::PARTS]:
     if name.startswith(('lost-write','deleted-','written-')): ok=ok and 'changes' in failed and set(failed)<={'changes','indexes','old_data'}
     if name.startswith('no-keys'): ok=ok and failed==[{'no-keys-in-numbers':'numbers'}.get(name,'large_graph')]
     if name.startswith('old-'): ok=ok and set(failed)-{'indexes'}=={'old_data'}
-    if not ok: bad.append(name); print(out[-6000:])
+    if not ok: bad.append(name); print(r.stdout[-6000:])
+    if name.startswith(('no-keys','old-')):
+        i=r.stdout.find('failures:'); print('MESSAGE',name,r.stdout[i:i+700].replace('\n',' / '),flush=True)
     print('PLANT',name,'exit',r.returncode,'caught' if ok else 'NOT CAUGHT','| failed cases:',' '.join(failed),flush=True)
 open(F,'w').write(clean)
 for v in ('0.1.0','0.2.0','0.2.1')[PART:PART+1]:
