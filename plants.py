@@ -12,14 +12,18 @@ def sabotage(code):   # done by the new server directly after it opened the data
 q=lambda *a: 'redis::cmd("%s")%s.query::<redis::Value>(&mut c).unwrap();'%(a[0],''.join('.arg(%s)'%repr_(x) for x in a[1:]))
 def repr_(x): return 'r#"'+x+'"#'
 EDGE='falkordb/falkorsemantic:edge'
-LOST='''            with_live(&server, graph.name, |live| {
-                live.load(NEW_STATEMENT)?;'''
+LOST='''            with_live(&server, graph.name, |live| live.load(NEW_STATEMENT))'''
+DROP='if graph.name == "%s" { live.update("DELETE DATA { %s }")?; }'
+def first_write_loses(graph,statement): return [(LOST,'            with_live(&server, graph.name, |live| { live.load(NEW_STATEMENT)?; '+DROP%(graph,statement)+' Ok(()) })')]
 def lose(name): return [(LOST, '            if graph.name == "%s" { continue; }\n'%name+LOST)]
 STOP='''        server.stop()?;
         self.start_new(file, &self.copy(file, &data)?)'''
 def gone(graph): return [(STOP, '        { let mut c = server.connect(std::time::Duration::from_secs(10))?; '+q('RDF.DELETE',graph,'<urn:new>','*','*')+' }\n'+STOP)]
 KEYS="CREATE INDEX FOR (n:Literal) ON (n.__FalkorSemanticKey)"   # then the first write adds no keys
 M={
+'first-write-loses-number':('0.1.0',EDGE,first_write_loses('numbers','<urn:a> <urn:p> 123456789012345678901234567890')),
+'first-write-loses-number-021':('0.2.1',EDGE,first_write_loses('numbers','<urn:a> <urn:p> 42')),
+'first-write-loses-in-large-graph':('0.2.1',EDGE,first_write_loses('large_graph','<urn:s700> <urn:n> 700')),
 'old-twice-lost':('0.1.0',EDGE,sabotage(q('GRAPH.QUERY','upgrade_statement_given_twice',"MATCH ({uri:'urn:a'})-[e]->({uri:'urn:b'}) DELETE e"))),
 'old-twice-other':('0.1.0',EDGE,sabotage(q('RDF.DELETE','upgrade_statement_given_twice','<urn:a>','*','*')+q('RDF.INSERT','upgrade_statement_given_twice','<urn:a> <urn:p> <urn:c> .'))),
 'old-array-lost':('0.1.0',EDGE,sabotage(q('GRAPH.QUERY','upgrade_collection',"MATCH (a {uri:'urn:a'}) SET a._unnamed = NULL"))),
@@ -71,7 +75,7 @@ M={
     let mut trig = graph.trig.clone();''')]),
 }
 
-SAYS={'old-twice-lost':'urn:b','old-twice-other':'urn:c','old-array-lost':'[1, 2, 3]','old-array-cut':'[1, 2, 3]','old-collection-extra':'[1, 2, 3]','no-keys-in-numbers':'SELECT * { ?s ?p ?o }','no-keys-in-large-graph':'SELECT * { ?s ?p ?o }','written-then-lost-in-collection':'urn:new','written-then-lost-in-given-twice':'urn:new',
+SAYS={'first-write-loses-number':'numbers','first-write-loses-number-021':'numbers','first-write-loses-in-large-graph':'large_graph','old-twice-lost':'urn:b','old-twice-other':'urn:c','old-array-lost':'[1, 2, 3]','old-array-cut':'[1, 2, 3]','old-collection-extra':'[1, 2, 3]','no-keys-in-numbers':'SELECT * { ?s ?p ?o }','no-keys-in-large-graph':'SELECT * { ?s ?p ?o }','written-then-lost-in-collection':'urn:new','written-then-lost-in-given-twice':'urn:new',
 'lost-write-in-collection':'urn:new','lost-write-in-given-twice':'urn:new',
 'deleted-comes-back':'urn:deleted','deleted-comes-back-given-twice':'urn:deleted',
 'missing-graph':'upgrade_dates','changed-value':'"43"','lost-prefix':'http://added/','lost-index':'no "Node By Index Scan"',
@@ -83,13 +87,13 @@ SAYS={'old-twice-lost':'urn:b','old-twice-other':'urn:c','old-array-lost':'[1, 2
 assert set(SAYS)==set(M)
 bad=[]; PART=int(sys.argv[1]); PARTS=4
 if PART==0:
-    # The test before this commit must miss the new plant, or the commit adds nothing.
-    s=subprocess.run(['git','-C',R,'show','cbd7023:tests-e2e/src/upgrade.rs'],capture_output=True,text=True,check=True).stdout
-    for a,b in M['no-keys-in-numbers'][2]:
-        assert s.count(a)==1; s=s.replace(a,b)
+    # ff3be98 must miss the loss that the review bot describes, or this commit adds nothing.
+    s=subprocess.run(['git','-C',R,'show','ff3be98:tests-e2e/src/upgrade.rs'],capture_output=True,text=True,check=True).stdout
+    a='                live.load(NEW_STATEMENT)?;'
+    assert s.count(a)==1; s=s.replace(a,a+DROP%('numbers','<urn:a> <urn:p> 42'))
     open(F,'w').write(s)
-    r=subprocess.run([R+'/scripts/run-upgrade-tests.sh','0.1.0',EDGE],capture_output=True,text=True)
-    print('OLD TEST with no-keys-in-numbers: exit',r.returncode,re.findall(r'(\d+ passed, \d+ known failures)',r.stdout),flush=True)
+    r=subprocess.run([R+'/scripts/run-upgrade-tests.sh','0.2.1',EDGE],capture_output=True,text=True)
+    print('OLD TEST ff3be98 with first-write-loses-number: exit',r.returncode,re.findall(r'(\d+ passed, \d+ known failures)',r.stdout),flush=True)
 for name in list(M)[PART::PARTS]:
     old,new,edits=M[name]; s=clean
     for a,b in edits:
@@ -99,11 +103,12 @@ for name in list(M)[PART::PARTS]:
     out=r.stdout+r.stderr
     failed=sorted(set(re.findall(r'^test (?!result:)(\S+)\s.*FAILED',out,re.M)))
     ok=r.returncode!=0 and 'could not compile' not in out and SAYS[name] in out
-    if name.startswith(('lost-write','deleted-','written-')): ok=ok and 'changes' in failed and set(failed)<={'changes','indexes','old_data'}
-    if name.startswith('no-keys'): ok=ok and failed==[{'no-keys-in-numbers':'numbers'}.get(name,'large_graph')]
+    if name.startswith(('lost-write','deleted-','written-')): ok=ok and 'changes' in failed and set(failed)<={'changes','indexes','old_data','written_again'}
+    if name.startswith('no-keys'): ok=ok and failed==['written_again']
+    if name.startswith('first-write'): ok=ok and failed==sorted([SAYS[name],'written_again'])
     if name.startswith('old-'): ok=ok and set(failed)-{'indexes'}=={'old_data'}
     if not ok: bad.append(name); print(r.stdout[-6000:])
-    if name.startswith(('no-keys','old-')):
+    if name.startswith(('no-keys','old-','first-write')):
         i=r.stdout.find('failures:'); print('MESSAGE',name,r.stdout[i:i+700].replace('\n',' / '),flush=True)
     print('PLANT',name,'exit',r.returncode,'caught' if ok else 'NOT CAUGHT','| failed cases:',' '.join(failed),flush=True)
 open(F,'w').write(clean)
