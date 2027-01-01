@@ -20,6 +20,11 @@ STOP='''        server.stop()?;
 def gone(graph): return [(STOP, '        { let mut c = server.connect(std::time::Duration::from_secs(10))?; '+q('RDF.DELETE',graph,'<urn:new>','*','*')+' }\n'+STOP)]
 KEYS="CREATE INDEX FOR (n:Literal) ON (n.__FalkorSemanticKey)"   # then the first write adds no keys
 M={
+'old-twice-lost':('0.1.0',EDGE,sabotage(q('GRAPH.QUERY','upgrade_statement_given_twice',"MATCH ({uri:'urn:a'})-[e]->({uri:'urn:b'}) DELETE e"))),
+'old-twice-other':('0.1.0',EDGE,sabotage(q('RDF.DELETE','upgrade_statement_given_twice','<urn:a>','*','*')+q('RDF.INSERT','upgrade_statement_given_twice','<urn:a> <urn:p> <urn:c> .'))),
+'old-array-lost':('0.1.0',EDGE,sabotage(q('GRAPH.QUERY','upgrade_collection',"MATCH (a {uri:'urn:a'}) SET a._unnamed = NULL"))),
+'old-array-cut':('0.1.0',EDGE,sabotage(q('GRAPH.QUERY','upgrade_collection',"MATCH (a {uri:'urn:a'}) SET a._unnamed = [1,2]"))),
+'old-collection-extra':('0.1.0',EDGE,sabotage(q('RDF.INSERT','upgrade_collection','<urn:a> <urn:wrong> "x" .'))),
 'no-keys-in-numbers':('0.1.0',EDGE,sabotage(q('GRAPH.QUERY','upgrade_numbers',KEYS))),
 'no-keys-in-large-graph':('0.1.0',EDGE,sabotage(q('GRAPH.QUERY','upgrade_large_graph',KEYS))),
 'written-then-lost-in-collection':('0.1.0',EDGE,gone('upgrade_collection')),
@@ -66,7 +71,7 @@ M={
     let mut trig = graph.trig.clone();''')]),
 }
 
-SAYS={'no-keys-in-numbers':'upgrade_numbers','no-keys-in-large-graph':'upgrade_large_graph','written-then-lost-in-collection':'urn:new','written-then-lost-in-given-twice':'urn:new',
+SAYS={'old-twice-lost':'urn:b','old-twice-other':'urn:c','old-array-lost':'[1, 2, 3]','old-array-cut':'[1, 2, 3]','old-collection-extra':'[1, 2, 3]','no-keys-in-numbers':'upgrade_numbers','no-keys-in-large-graph':'upgrade_large_graph','written-then-lost-in-collection':'urn:new','written-then-lost-in-given-twice':'urn:new',
 'lost-write-in-collection':'urn:new','lost-write-in-given-twice':'urn:new',
 'deleted-comes-back':'urn:deleted','deleted-comes-back-given-twice':'urn:deleted',
 'missing-graph':'upgrade_dates','changed-value':'"43"','lost-prefix':'http://added/','lost-index':'no "Node By Index Scan"',
@@ -94,8 +99,9 @@ for name in list(M)[PART::PARTS]:
     out=r.stdout+r.stderr
     failed=sorted(set(re.findall(r'^test (?!result:)(\S+)\s.*FAILED',out,re.M)))
     ok=r.returncode!=0 and 'could not compile' not in out and SAYS[name] in out
-    if name.startswith(('lost-write','deleted-','written-')): ok=ok and 'changes' in failed and set(failed)<={'changes','indexes'}
+    if name.startswith(('lost-write','deleted-','written-')): ok=ok and 'changes' in failed and set(failed)<={'changes','indexes','old_data'}
     if name.startswith('no-keys'): ok=ok and failed==[{'no-keys-in-numbers':'numbers'}.get(name,'large_graph')]
+    if name.startswith('old-'): ok=ok and set(failed)-{'indexes'}=={'old_data'}
     if not ok: bad.append(name); print(out[-6000:])
     print('PLANT',name,'exit',r.returncode,'caught' if ok else 'NOT CAUGHT','| failed cases:',' '.join(failed),flush=True)
 open(F,'w').write(clean)
